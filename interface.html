@@ -1,0 +1,90 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>PeriLab · Encounter simulator</title>
+<style>
+*{box-sizing:border-box}body{background:#080e17;color:#ecf3fc;font:15px/1.45 system-ui;margin:0 auto;max-width:1340px;padding:24px 4%}header,nav,.row,label{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{padding-bottom:16px;border-bottom:1px solid #283544}strong{font-size:24px;letter-spacing:-1px}small,.cap{font:12px/1.6 monospace;color:#94acc1;letter-spacing:1px}h1{font-size:clamp(25px,3vw,40px);letter-spacing:-1.5px;margin:18px 0}button{background:#142231;color:#dbe7f4;border:1px solid #304154;padding:10px 14px;border-radius:8px;cursor:pointer;font-weight:bold}button:hover,button.on{background:#a1f4d8;color:#0b2224}main{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-top:16px}section,aside,details{background:#101b29;border:1px solid #243548;border-radius:16px;padding:20px;min-width:0}section{padding:0;overflow:hidden}canvas{display:block;width:100%;background:#080f1a}article{padding:18px 20px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}b,output{font-variant-numeric:tabular-nums;color:#a1f4d8}b{display:block;font-size:clamp(17px,2vw,25px)}.big{font-size:44px;line-height:1.2;letter-spacing:-2px}p{margin:10px 0;color:#b5c7d8}input{width:100%;accent-color:#8ae5cd;margin:9px 0 17px}hr{border:0;border-bottom:1px solid #2b3c4d;margin:16px 0}.bar{height:8px;border-radius:8px;background:#27394b;margin:12px 0;overflow:hidden}#fill{height:100%;background:#91f1ce}details{margin-top:14px}summary{cursor:pointer;font-weight:bold}table{width:100%;text-align:left;font-size:14px}td,th{padding:6px;border-bottom:1px solid #29394b}footer{margin:16px 0;color:#93a9bc;font-size:13px} @media(max-width:760px){main{grid-template-columns:1fr}body{padding:14px}article,aside{padding:14px}.cap{font-size:10px}.metrics{gap:5px}button{padding:9px}td,th{padding:4px;font-size:12px}}
+</style>
+<header><strong><span style="color:#9af1d6">◉</span> PeriLab</strong><small>PS–06 &nbsp; / &nbsp; TWO-BODY LAB</small></header>
+<h1>Will these worlds collide?</h1>
+<nav><div class=row id=presets><button>Direct hit</button><button class=on>Grazing pass</button><button>Clear miss</button><button>Distance stress test</button></div><button id=save>Export case ↓</button></nav>
+<main><div><section><article class=row><small>RELATIVE TRAJECTORY</small><output id=statusText></output></article><canvas id=sky width=1440 height=680 aria-label="Relative orbit and contact threshold"></canvas>
+<article><div class=row><small>● TARGET &nbsp; <span style="color:#ffc28c">● INCOMING BODY</span></small><button id=replay>Replay path ↗</button></div>
+<div id=physical></div><hr><div class=metrics id=metrics></div><p id=tip></p></article></section>
+<details open><summary>Check the prediction</summary><p id=verify></p><button id=run>Run 16,384 trials</button><p id=result aria-live=polite></p></details></div>
+<aside><div class=cap>MODEL · CONTACT PROBABILITY</div><b class=big id=prob></b><div class=bar><div id=fill></div></div><p id=domain></p><hr><div id=fields></div><button id=edge>Find grazing threshold</button><p id=threshold></p></aside></main>
+<details open><summary>How much does sideways speed matter?</summary>
+<p>Contact probability as transverse speed changes, with the other inputs fixed. The orange marker shows your setting.</p>
+<canvas id="curve" width="900" height="270" aria-label="Contact probability across transverse speeds"></canvas><p id="sensitivity"></p></details>
+<details><summary>How the model performed</summary>
+<p>Mean absolute error in percentage points against a numerical probability integral. Lower is better. All data are synthetic.</p>
+<table><tr><th>Estimator</th><th>4,000 test</th><th>2,000 distant</th></tr><tr><td>Single trajectory</td><td>2.6524</td><td>2.6241</td></tr><tr><td>Raw neural network</td><td>0.2321</td><td>6.7389</td></tr><tr><td>First-order physics</td><td>0.03851</td><td>0.04290</td></tr><tr><td>Physics + learned correction</td><td>0.00040</td><td>0.00046</td></tr></table>
+<p>530 test cases within two propagated standard deviations of grazing had 0.00173 percentage points of mean absolute error for the corrected model. On 5,000 fresh near-grazing cases, the corrected model averaged 0.00201 percentage points of error versus 0.23061 for first-order physics. The raw model struggles beyond 12 contact radii. The corrected model uses the signed margin to contact and learns a small adjustment to a Gaussian approximation.</p></details>
+<details><summary>Assumptions and units</summary><p>R is the sum of radii. Speeds use mutual escape speed at R. Independent Gaussian errors have standard deviations s × inward speed and s × inward speed / separation in R for the transverse component. Inward speed is folded positive. The simulator fixes the target at one Earth mass and radius. Both bodies have equal mean density. Changing mass rescales physical speeds, lengths and energies at fixed normalized geometry.</p><p>Dashed ring marks contact for the incoming centre. Thin paths vary transverse speed by ±1 standard deviation. Replay uses approximate flight time from path lengths and local speeds, compressed to 2.6 seconds. Contact angle is measured from the inward normal. Energy is relative kinetic energy in the centre-of-mass frame. The trajectory ends at first touch or closest approach. No fragmentation, atmosphere, tides, spin, other bodies or observed orbit data.</p></details>
+<footer>PeriLab · Educational simulation · Offline · All calculations stay on this device</footer>
+<script>
+/*ENGINE*/
+const $=id=>document.getElementById(id),pct=x=>(100*x).toFixed(3)+'%',fmt=x=>x.toLocaleString('en',{maximumFractionDigits:0})
+let controls=[['Separation',3,18,.1,7,' R'],['Inward speed',.3,1.6,.01,.8,' vₑ'],['Transverse / critical speed',0,2,.001,1.025,' ×'],['Velocity error scale',1,14,.1,8,'%'],['Incoming mass',.01,1,.01,.12,' M⊕']]
+$('fields').innerHTML=controls.map(([name,min,max,step,v],i)=>'<label for="i'+i+'">'+name+'<output id="v'+i+'"></output></label><input type=range id=i'+i+' min='+min+' max='+max+' step='+step+' value='+v+'>').join('')
+let buttons=[...$('presets').children],state,frame
+function update(){
+ cancelAnimationFrame(frame)
+ let inputs=controls.map((c,i)=>{let t=$('i'+i).value;$('v'+i).value=t+c[5];return +t})
+ let [d,u,k,error,m]=inputs,s=error/100,l=risk(d,u,0,s).l,v=k*l,r=risk(d,u,v,s),o=orbit(d,u,v)
+ let R=6371*(1+Math.cbrt(m)),ve=Math.sqrt(2*398600.44*(1+m)/R),hit=k<=1,angle=Math.asin(Math.min(1,d*v/o.speed))*180/Math.PI,E=.5*5.972e24*m/(1+m)*(o.speed*ve*1000)**2
+ state={d,u,v,s,m,contactRadiusKm:R,escapeKmS:ve,nominalContact:hit,probability:r.p,linear:r.base,raw:r.raw,impactJ:hit?E:null,contactAngleDeg:hit?angle:null}
+ state.eventSeconds=timeline(o.pts,d,u,v).at(-1)*R/ve
+ $('statusText').value=k===1?'Grazing contact':hit?'Nominal contact':'Nominal miss'
+ $('prob').textContent=r.p<.0001?'<0.01%':r.p>.9999?'>99.99%':(100*r.p).toFixed(2)+'%'
+ $('fill').style.width=100*r.p+'%'
+ $('domain').textContent=d>12?'Outside training distances. Verify with trials.':'Within training range · synthetic uncertainty'
+ $('physical').innerHTML='<p>'+fmt(d*R)+' km apart · '+(u*ve).toFixed(3)+' km/s inward · '+(v*ve).toFixed(3)+' km/s sideways</p>'
+ let metric=(a,b)=>'<div><div class=cap>'+a+'</div><b>'+b+'</b></div>'
+ $('metrics').innerHTML=hit?metric('CONTACT SPEED',(o.speed*ve).toFixed(2)+' km/s')+metric('ANGLE',angle.toFixed(1)+'°')+metric('ENERGY',E.toExponential(2)+' J'):metric('CLEARANCE',fmt((o.q-1)*R)+' km')+metric('PERIAPSIS',o.q.toFixed(3)+' R')+metric('CONTACT','None')
+ $('tip').textContent=k===1?'At the contact limit, small measurement errors can flip the outcome.':(hit?'Increase':'Decrease')+' transverse speed by '+(Math.abs(l-v)*ve*1000).toFixed(1)+' m/s to reach grazing contact, holding other inputs fixed.'
+ $('threshold').textContent='Critical speed '+(l*ve).toFixed(4)+' km/s. Above it, the nominal bodies miss.'
+ $('verify').textContent='Raw network '+pct(r.raw)+' · First-order physics '+pct(r.base)+' · Corrected '+pct(r.p)
+ const g=$('curve').getContext('2d')
+ g.fillStyle='#0b1420';g.fillRect(0,0,900,270);g.font='20px monospace'
+ const X=k=>84+385*k,Y=p=>218-189*p
+ for(let y of [0,.5,1]){
+  g.fillStyle='#2c3e50';g.fillRect(84,Y(y),770,1);g.fillStyle='#a4bacf';g.fillText((y*100)+'%',14,Y(y)+7)
+ }
+ for(let x of [0,.5,1,1.5,2])g.fillText(x+'×',X(x)-13,250)
+ g.strokeStyle='#90f4d5';g.lineWidth=4;g.beginPath()
+ for(let i=0;i<=240;i++)g.lineTo(X(i/120),Y(risk(d,u,l*i/120,s).p))
+ g.stroke();g.fillStyle='#ffb16a';g.fillRect(X(k)-1,29,2,189);g.beginPath();g.arc(X(k),Y(r.p),8,0,2*Math.PI);g.fill()
+ $('sensitivity').textContent='At 99% of critical speed: '+pct(risk(d,u,l*.99,s).p)+' contact. At 101%: '+pct(risk(d,u,l*1.01,s).p)+' contact.'
+ $('result').textContent=''
+ draw(1)
+}
+function draw(t){
+ let {d,u,v,s,m}=state,c=$('sky').getContext('2d'),paths=[v-s*u/d,v,v+s*u/d].flatMap(a=>orbit(d,u,a).pts),xs=paths.map(p=>p[0]),ys=paths.map(p=>p[1]),lo=Math.min(-1,...xs),hi=Math.max(1,...ys),bot=Math.min(-1,...ys),scale=Math.min(1230/(d-lo+1),495/(hi-bot+.9)),X=720-(d+lo)*scale/2,Y=334+(hi+bot)*scale/2
+ c.fillStyle='#080f1a';c.fillRect(0,0,1440,680)
+ for(let i=1;i<450;i++){c.fillStyle='rgba(165,205,243,'+(.1+.5*(i%8)/8)+')';c.fillRect((Math.sin(i*53)+1)*713,(i*71.21)%680,2+i%3,2+i%3)}
+ c.save();c.translate(X,Y);c.scale(scale,-scale)
+ function circle(x,y,r){c.beginPath();c.arc(x,y,r,0,Math.PI*2)}
+ c.strokeStyle='#567182';c.lineWidth=2/scale;c.setLineDash([10/scale,9/scale]);circle(0,0,1);c.stroke();c.setLineDash([])
+ function path(speed,color,width,portion){
+ let pts=orbit(d,u,speed).pts
+ if(portion<1){
+  const times=timeline(pts,d,u,speed),target=times.at(-1)*portion
+  let j=times.findIndex(t=>t>target)
+  if(j>0){
+   let w=(target-times[j-1])/(times[j]-times[j-1])
+   pts=pts.slice(0,j).concat([pts[j].map((a,k)=>a*w+pts[j-1][k]*(1-w))])
+  }
+ }
+ c.strokeStyle=color;c.lineWidth=width/scale;c.beginPath();for(let [a,b] of pts)c.lineTo(a,b);c.stroke();return pts.at(-1)}
+ for(let sign of [-1,1])path(v+sign*s*u/d,'#405874',3,1)
+ path(v,'#726255',3,1);let [x,y]=path(v,'#ffc28c',6,t)
+ function planet(x,y,r,colors){let g=c.createRadialGradient(x-r*.38,y+r*.44,0,x,y,r);colors.forEach((a,i)=>g.addColorStop(i/3,a));circle(x,y,r);c.fillStyle=g;c.fill()}
+ let a=1/(1+Math.cbrt(m));planet(0,0,a,['#dafffc','#63cec9','#196677','#0b253e']);planet(x,y,1-a,['#ffefd5','#f3ac71','#a34932','#311b29'])
+ c.restore();c.fillStyle='#9fb6cd';c.font='24px monospace';c.fillText('01  /  TARGET FRAME',36,50);c.fillText('T + '+(state.eventSeconds*t/3600).toFixed(3)+' h',1120,50);c.fillText('R = '+fmt(state.contactRadiusKm)+' km',36,640);c.fillText('START',Math.min(1300,X+scale*d-40),Y+100)
+}
+$('replay').onclick=()=>{cancelAnimationFrame(frame);let start=performance.now();function step(now){let t=Math.min(1,Math.max(0,(now-start)/2600));draw(t);if(t<1)frame=requestAnimationFrame(step)}frame=requestAnimationFrame(step)}
+$('run').onclick=()=>{let {d,u,v,s,probability:p}=state,a=monte(d,u,v,s);state.monteCarlo=a;state.interval95=wilson(a);$('result').textContent='Seed 7919 · '+pct(a)+' contact · absolute gap '+(Math.abs(a-p)*100).toFixed(3)+' percentage points. 95% Wilson interval for the simulated rate: '+state.interval95.map(pct).join(' – ')+'. This interval covers sampling noise only.'}
+$('save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));a.download='PeriLab-case.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+function clear(){buttons.forEach(b=>b.className='');update()}
+$('fields').oninput=clear;$('edge').onclick=()=>{$('i2').value=1;clear()}
+buttons.forEach((b,i)=>b.onclick=()=>{[[4,.95,.18,4,.7],[7,.8,1.025,8,.12],[6,1.25,1.55,8,.25],[16,.8,1.025,8,.12]][i].forEach((x,j)=>$('i'+j).value=x);clear();b.className='on'})
+update()
+</script></html>
